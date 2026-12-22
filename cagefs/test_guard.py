@@ -146,6 +146,60 @@ class GuardTests(unittest.TestCase):
             self.inspect()
         self.assertFalse(self.changed)
 
+    def inspect_top(self, apply=True, gid=None):
+        if gid is None:
+            gid = self.cage.stat().st_gid
+        group = SimpleNamespace(gr_gid=gid)
+        with patch.object(guard.grp, "getgrnam", return_value=group):
+            return guard.inspect_site(self.domain, "runtime", "deploy", apply,
+                                      include_cagefs=True)
+
+    def test_opt_in_is_local_to_one_entry(self):
+        entries = guard.parse(["one.example a b include-cagefs", "two.example x y"])
+        self.assertEqual(entries["one.example"], ("a", "b", True))
+        self.assertEqual(entries["two.example"], ("x", "y", False))
+        with self.assertRaises(ValueError):
+            guard.parse(["one.example a b include-all"])
+
+    def test_top_last_and_idempotent(self):
+        self.owners[self.cage] = self.deploy
+        self.cage.chmod(0o771)
+        self.assertEqual(self.inspect_top(False), 1)
+        self.assertFalse(self.changed)
+        self.assertEqual(self.inspect_top(), 0)
+        self.assertEqual(self.inspect_top(), 0)
+        self.assertEqual(self.changed[-1], self.cage)
+        self.assertEqual(len(self.changed), 15)
+        self.assertNotIn(self.home, self.changed)
+
+    def test_top_reject_foreign_owner_mode_group_or_home(self):
+        self.cage.chmod(0o771)
+        self.owners[self.cage] = 0
+        with self.assertRaises(ValueError):
+            self.inspect_top()
+        self.owners[self.cage] = self.deploy
+        with self.assertRaises(ValueError):
+            self.inspect_top(gid=self.cage.stat().st_gid + 1)
+        self.owners[self.home] = self.runtime
+        with self.assertRaises(ValueError):
+            self.inspect_top()
+        self.owners[self.home] = self.deploy
+        self.cage.chmod(0o777)
+        with self.assertRaises(ValueError):
+            self.inspect_top()
+        self.assertFalse(self.changed)
+
+    def test_top_reject_mount_and_bad_child_before_writing(self):
+        self.owners[self.cage] = self.deploy
+        self.cage.chmod(0o771)
+        with patch.object(guard, "mount_id", side_effect=[1, 2]):
+            with self.assertRaises(ValueError):
+                self.inspect_top()
+        self.owners[self.cage / "var/php/apm/db"] = 0
+        with self.assertRaises(ValueError):
+            self.inspect_top()
+        self.assertFalse(self.changed)
+
     def test_bad_config(self):
         for rules in ([], ["../test runtime deploy"], ["example.com x x"],
                       ["example.com a b"]*2, ["example.com -bad b"]):

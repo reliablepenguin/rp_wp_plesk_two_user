@@ -5,8 +5,8 @@ Use on a Plesk Linux host with two local accounts sharing a subscription home. T
 ## Scope
 
 * An administrator explicitly lists each domain, runtime user and deployment user. Verify the mapping against the active PHP pool and Plesk before enrollment. Keep account mappings outside the checkout and exclude them from issues, logs posted online and pull requests.
-* The guard checks the exact home under /var/www/vhosts, both account records, distinct UIDs, and the owner of .cagefs. Extra accounts sharing a home require manual review. The home can belong to either account. The .cagefs directory must already belong to the runtime account.
-* The guard opens only the 14 directory paths listed in guard.py, all under .cagefs/var. It requires var, var/spool and var/spool/cron. Other known paths are checked when present. No recursive tree walk, file changes, symlink traversal, submounts or directory creation. Stop and review unknown owners. The deployment account must have CageFS disabled and the runtime account must have it enabled before any repair.
+* The guard checks the exact home under /var/www/vhosts, both account records, distinct UIDs, and the owner of .cagefs. Extra accounts sharing a home require manual review. The home can belong to either account. By default, the .cagefs directory must already belong to the runtime account.
+* The guard checks 14 known directory paths under .cagefs/var. It requires var, var/spool and var/spool/cron. Other known paths are checked when present. No recursive tree walk, file changes, symlink traversal, submounts or directory creation. Stop and review unknown owners. The deployment account must have CageFS disabled and the runtime account must have it enabled before any repair.
 * The guard changes only the owner UID on the pinned directories previously owned by the deployment user. Group and mode are checked afterward. It never runs chmod, setfacl, remounts or restarts. A concurrent change or I/O error can interrupt a repair. Review the log and check again before retrying.
 * A timer runs about two minutes after each completion. Clean automatic runs skip the vendor CLI. The optional PHP-FPM drop-in starts the same one-shot service before a pool service starts. Wants and After allow PHP-FPM to proceed if the check fails. A check can delay startup up to the service timeout of 30 seconds. There is no restart of an active PHP-FPM service during installation. Changes between runs can briefly affect a site. The guard leaves the upstream cause unchanged.
 
@@ -15,6 +15,18 @@ Use on a Plesk Linux host with two local accounts sharing a subscription home. T
 Requires root, Linux with procfs, systemd, Bash, Python 3.9 or newer at /usr/bin/python3 and /usr/sbin/cagefsctl. Use a reviewed root-controlled checkout. Keep the guard outside tenant homes. Run the following in the cagefs directory. Create /etc/rp-cagefs-guard.conf as a root-owned file with mode 0600. Use one line per site with the domain, runtime user and deployment user separated by spaces. Replace the fictional values below with the locally verified mapping.
 
     example.com site_runtime site_owner
+
+### Optional repair of the .cagefs directory itself
+
+If the deployment user owns both the subscription home and the .cagefs directory, first verify the two accounts against Plesk. To include the .cagefs directory itself in the check and repair for that site, append the literal fourth field shown here.
+
+    example.com site_runtime site_owner include-cagefs
+
+This option permits a transfer only from the named deployment user to the runtime user. The directory must be on the same mount as the home, have mode 0771 and belong to group psacln. The guard checks the directory tree and account states before writing. It repairs the known child paths first and changes the owner of .cagefs last. The dot in a drift report denotes .cagefs itself. Website content and the home directory remain outside the repair scope.
+
+Install the updated guard before adding the fourth field. Older versions reject the entire configuration if any line has four fields. Keep the previous configuration and restore it before reverting the program.
+
+### Check and enable
 
 Check first. Exit codes are 0 for clean or successfully repaired, 1 for drift in check mode, and 2 for errors. A check performs no ownership changes.
 
