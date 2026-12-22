@@ -1,12 +1,41 @@
 """Exercise real directory traversal with simulated tenant UIDs and CageFS."""
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import guard
+
+
+class StatusTests(unittest.TestCase):
+    def query(self, code, out, err=""):
+        # Run a real child so check=True would reproduce the original failure.
+        run = subprocess.run
+
+        def cli(command, **options):
+            self.assertEqual(command, ["/usr/sbin/cagefsctl", "--user-status", "deploy"])
+            return run(["/bin/sh", "-c", 'printf %s "$1"; printf %s "$2" >&2; exit "$3"',
+                        "stub", out, err, str(code)], **options)
+
+        with patch.object(guard.subprocess, "run", side_effect=cli):
+            return guard.status("deploy")
+
+    def test_disabled_exit_one(self):
+        self.assertEqual(self.query(1, "Disabled\n"), "Disabled")
+        self.assertEqual(self.query(1, "", "Disabled\n"), "Disabled")
+
+    def test_normal_exit(self):
+        for state in ("Enabled", "Disabled"):
+            self.assertEqual(self.query(0, state + "\n"), state)
+
+    def test_reject_ambiguous_and_failed_checks(self):
+        for result in [(1, ""), (1, "Enabled"), (2, "Disabled"), (0, "Unknown"),
+                       (1, "Disabled", "error"), (0, "Enabled\nDisabled")]:
+            with self.subTest(result=result), self.assertRaises(ValueError):
+                self.query(*result)
 
 
 class GuardTests(unittest.TestCase):

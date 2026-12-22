@@ -60,8 +60,17 @@ def identities(domain, runtime, deploy):
 
 def status(user):
     result = subprocess.run(["/usr/sbin/cagefsctl", "--user-status", user],
-                            text=True, capture_output=True, timeout=5, check=True)
-    return result.stdout.strip()
+                            text=True, capture_output=True, timeout=5, check=False)
+    # Some CageFS versions report a disabled account with exit status 1.
+    # Only accept a single explicit state, never the exit code alone.
+    out, err = result.stdout.strip(), result.stderr.strip()
+    require((result.returncode, out, err) in {
+                (0, "Enabled", ""), (0, "Disabled", ""),
+                (1, "Disabled", ""), (1, "", "Disabled"),
+            },
+            f"unexpected CageFS status for {user} (exit {result.returncode}, "
+            f"stdout={out[:80]!r}, stderr={err[:80]!r})")
+    return out or err
 
 
 def mount_id(fd):
