@@ -3,6 +3,7 @@
 import argparse
 from contextlib import ExitStack
 import fcntl
+import grp
 import os
 from pathlib import Path
 import pwd
@@ -35,14 +36,14 @@ def parse(lines):
         if not fields:
             continue
         error = f"invalid or duplicate entry at line {n}"
-        require(len(fields) == 3, error)
-        domain, runtime, deploy = fields
+        require(len(fields) == 3 or fields[3:] == ["include-cagefs"], error)
+        domain, runtime, deploy = fields[:3]
         require(domain not in sites and len(domain) <= 253 and "." in domain, error)
         require(all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
                     for label in domain.split(".")), error)
         require(runtime != deploy and all(re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_.-]*", u)
                                         for u in (runtime, deploy)), error)
-        sites[domain] = runtime, deploy
+        sites[domain] = runtime, deploy, len(fields) == 4
     require(sites, "empty allowlist")
     return sites
 
@@ -81,7 +82,7 @@ def mount_id(fd):
     raise ValueError("cannot validate mount")
 
 
-def inspect_site(domain, runtime, deploy, apply=False):
+def inspect_site(domain, runtime, deploy, apply=False, *, include_cagefs=False):
     uid, old = identities(domain, runtime, deploy)
     with ExitStack() as stack:
         def directory(parent, name):
@@ -93,10 +94,17 @@ def inspect_site(domain, runtime, deploy, apply=False):
         mount = mount_id(home)
         require(os.fstat(home).st_uid in (old, uid), "unexpected home owner")
         cage = directory(home, ".cagefs")
-        require(mount_id(cage) == mount and os.fstat(cage).st_uid == uid,
-                "review .cagefs owner or mount manually")
+        require(mount_id(cage) == mount, "mount boundary at .cagefs")
+        top = os.fstat(cage)
         dirs = {"": cage}
         pending = []
+        if top.st_uid != uid:
+            require(include_cagefs and top.st_uid == old, "review .cagefs owner manually")
+            require(os.fstat(home).st_uid == old and stat.S_IMODE(top.st_mode) == 0o771
+                    and top.st_gid == grp.getgrnam("psacln").gr_gid,
+                    "unexpected home owner, .cagefs permissions or group")
+            # Reverse iteration repairs this directory last, after all children.
+            pending.append((".", cage, top))
         # Pin all components before writing anything. Reject symlinks and bind mounts.
         for path in PATHS:
             parent, _, name = path.rpartition("/")
@@ -135,7 +143,8 @@ def inspect_site(domain, runtime, deploy, apply=False):
             after = os.fstat(fd)
             require((after.st_uid, after.st_gid, after.st_mode) ==
                     (uid, before.st_gid, before.st_mode), f"verify failed at {path}")
-            print(f"REPAIRED {domain}/.cagefs/{path} {deploy} -> {runtime}", flush=True)
+            target = Path(domain) / ".cagefs" / path
+            print(f"REPAIRED {target} {deploy} -> {runtime}", flush=True)
         return 0
 
 
@@ -146,9 +155,10 @@ def run(apply, config):
     fcntl.flock(config, fcntl.LOCK_EX | fcntl.LOCK_NB)
     sites = parse(config)
     rc = 0
-    for domain, (runtime, deploy) in sites.items():
+    for domain, (runtime, deploy, include_cagefs) in sites.items():
         try:
-            rc = max(rc, inspect_site(domain, runtime, deploy, apply))
+            rc = max(rc, inspect_site(domain, runtime, deploy, apply,
+                                      include_cagefs=include_cagefs))
         except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
             print(f"ERROR {domain}: {exc}", file=sys.stderr)
             rc = 2
