@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically check CageFS directory owners
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+AccuracySec=10s
+Unit=rp-cagefs-guard.service
+
+[Install]
+WantedBy=timers.target

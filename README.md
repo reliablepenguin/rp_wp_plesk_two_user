@@ -33,6 +33,12 @@ The result: PHP can still write to **uploads** and **cache**, but **cannot** mod
 
 ---
 
+## Optional CageFS ownership guard
+
+On CloudLinux hosts, the [CageFS guard](cagefs/README.md) checks selected directories under `.cagefs/var` and can restore runtime ownership before PHP-FPM starts and on a timer. Install it separately and keep the domain and account list on the server. The standard setup script does not enable it.
+
+---
+
 ## Before you start
 
 1. **Create the Plesk subscription** (this defines the runtime user)
