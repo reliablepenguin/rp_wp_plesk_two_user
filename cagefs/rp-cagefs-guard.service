@@ -1,0 +1,10 @@
+[Unit]
+Description=Check and repair opted-in CageFS directory owners
+After=cagefs.service
+ConditionPathExists=/etc/rp-cagefs-guard.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/rp-cagefs-guard --apply
+TimeoutStartSec=30s
+UMask=0077

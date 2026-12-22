@@ -1,0 +1,7 @@
+# Keep local CageFS mappings and deployment bundles out of source control.
+rp-cagefs-guard.conf
+/cagefs/*.conf
+!/cagefs/50-rp-cagefs-guard.conf
+/cagefs/local/
+/rp-cagefs-guard*.tar.gz
+__pycache__/
